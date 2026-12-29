@@ -112,7 +112,12 @@ def download_video_or_audio(source: MediaURL, destination: Path, mode: str) -> M
     if not files:
         raise MediaEngineError("No se produjo un archivo multimedia reconocible.")
     _ensure_size(files)
-    file = max(files, key=lambda p: p.stat().st_size)
+    if mode == "audio":
+        file = destination / "media.mp3"
+        if file not in files or not file.stat().st_size:
+            raise MediaEngineError("La conversión no produjo un archivo MP3 con contenido.")
+    else:
+        file = max(files, key=lambda p: p.stat().st_size)
     mime_types = {".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg",
                   ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg",
                   ".mkv": "video/x-matroska", ".mov": "video/quicktime"}
