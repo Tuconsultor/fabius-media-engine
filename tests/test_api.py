@@ -1,3 +1,8 @@
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
 from fastapi.testclient import TestClient
 
 from fabius_media_engine.app import app
@@ -67,3 +72,30 @@ def test_download_streams_and_cleans_up(monkeypatch):
     assert response.status_code == 200
     assert response.content == b"FAKE_TEST_MEDIA"
     assert not output_folders[0].exists()
+
+
+@pytest.mark.parametrize("mp3", [b"MP3", b"", None])
+def test_audio_returns_only_the_converted_mp3(monkeypatch, mp3):
+    def fake_download(_urls):
+        folder = Path(yt_dlp.YoutubeDL.call_args.args[0]["outtmpl"]).parent
+        (folder / "media.mp4").write_bytes(b"LARGER_SOURCE")
+        if mp3 is not None:
+            (folder / "media.mp3").write_bytes(mp3)
+        return 0
+
+    yt_dlp = MagicMock()
+    yt_dlp.YoutubeDL.return_value.__enter__.return_value.download.side_effect = fake_download
+    monkeypatch.setitem(sys.modules, "yt_dlp", yt_dlp)
+    monkeypatch.setitem(sys.modules, "yt_dlp.utils", yt_dlp.utils)
+    monkeypatch.setattr("fabius_media_engine.engine.which", lambda _: "ffmpeg")
+    response = client.post(
+        "/api/download",
+        json={"url": "https://www.bilibili.com/video/BV12345", "mode": "audio"},
+    )
+    if mp3:
+        assert response.status_code == 200
+        assert response.content == mp3
+        assert response.headers["content-type"] == "audio/mpeg"
+        assert 'filename="media.mp3"' in response.headers["content-disposition"]
+    else:
+        assert response.status_code == 422
